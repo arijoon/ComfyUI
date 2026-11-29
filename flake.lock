@@ -34,6 +34,22 @@
         "type": "github"
       }
     },
+    "nixpkgs-audio": {
+      "locked": {
+        "lastModified": 1795926646,
+        "narHash": "sha256-dWGDjjYTf48022O6ABGHb724GG7S3qDf/BiYEHSw5lU=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "ebe7efa7572dcf8cac6afe2bba35317d69a76aa6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "ebe7efa7572dcf8cac6afe2bba35317d69a76aa6",
+        "type": "github"
+      }
+    },
     "pyproject-build-systems": {
       "inputs": {
         "nixpkgs": [
@@ -84,6 +100,7 @@
       "inputs": {
         "flake-utils": "flake-utils",
         "nixpkgs": "nixpkgs",
+        "nixpkgs-audio": "nixpkgs-audio",
         "pyproject-build-systems": "pyproject-build-systems",
         "pyproject-nix": "pyproject-nix",
         "uv2nix": "uv2nix"

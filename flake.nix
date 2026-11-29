@@ -3,6 +3,7 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    nixpkgs-audio.url = "github:NixOS/nixpkgs/ebe7efa7572dcf8cac6afe2bba35317d69a76aa6";
     flake-utils.url = "github:numtide/flake-utils";
 
     pyproject-nix = {
@@ -28,6 +29,7 @@
     {
       self,
       nixpkgs,
+      nixpkgs-audio,
       flake-utils,
       pyproject-nix,
       uv2nix,
@@ -442,6 +444,120 @@
         run = pkgs.writeScriptBin "run" ''
           python main.py --base-directory /storage/industry/comfyui-base --output-directory ~/mnt/comfy/ "$@"
         '';
+
+        audioPkgs = import nixpkgs-audio {
+          inherit system;
+          config.allowUnfree = true;
+        };
+
+        audioPython = audioPkgs.python3.override {
+          self = audioPython;
+          packageOverrides = pyFinal: pyPrev: {
+            torch = pyPrev.torch-bin;
+            einops = pyPrev.einops.overridePythonAttrs { doCheck = false; };
+            julius = pyPrev.julius.overridePythonAttrs { doCheck = false; };
+            rotary-embedding-torch = pyPrev.rotary-embedding-torch.overridePythonAttrs {
+              version = "0.6.5";
+              src = audioPkgs.fetchurl {
+                url = "https://files.pythonhosted.org/packages/99/7e/8dbb4a950a99ec2f459ec1eb73818c519b56a1fee8a9a98f7a57460a0d5a/rotary_embedding_torch-0.6.5.tar.gz";
+                hash = "sha256-o2IydMVZ4CFZIu3HzRQGjVpk3qHKRp4ezWQrKT7or3g=";
+              };
+              doCheck = false;
+            };
+            audio-separator = pyFinal.buildPythonPackage rec {
+              pname = "audio-separator";
+              version = "0.48.0";
+              pyproject = true;
+              src = audioPkgs.fetchurl {
+                url = "https://files.pythonhosted.org/packages/source/a/audio-separator/audio_separator-${version}.tar.gz";
+                hash = "sha256-X4D0AyqoRNXotclYpEDD1wK/A+iiwWO/GZ4CPpmeppU=";
+              };
+              build-system = [ pyFinal.poetry-core ];
+              dependencies = with pyFinal; [
+                audioop-lts
+                audioread
+                beartype
+                einops
+                julius
+                librosa
+                ml-collections
+                numpy
+                onnx
+                onnxruntime
+                packaging
+                pydub
+                pyyaml
+                requests
+                resampy
+                rotary-embedding-torch
+                samplerate
+                scipy
+                six
+                soundfile
+                torch
+                tqdm
+              ];
+              pythonRemoveDeps = [
+                "diffq"
+                "onnx-weekly"
+                "onnx2torch-py313"
+              ];
+              pythonRelaxDeps = [
+                "beartype"
+                "librosa"
+                "numpy"
+                "samplerate"
+                "scipy"
+              ];
+              doCheck = false;
+              pythonImportsCheck = [ "audio_separator.separator" ];
+            };
+          };
+        };
+
+        audioEnv = audioPython.withPackages (ps: [ ps.audio-separator ]);
+
+        numbaCacheSetup = ''
+          numba_dir="''${NUMBA_CACHE_DIR:-''${XDG_CACHE_HOME:-$HOME/.cache}/numba}"
+          if ! { mkdir -p "$numba_dir" && touch "$numba_dir/.write-test" && rm -f "$numba_dir/.write-test"; } 2>/dev/null; then
+            numba_dir="''${TMPDIR:-/tmp}/numba-$USER"
+            mkdir -p "$numba_dir"
+          fi
+          export NUMBA_CACHE_DIR="$numba_dir"
+        '';
+
+        voiceClean = audioPkgs.writeShellApplication {
+          name = "voice-clean";
+          runtimeInputs = [ audioPkgs.ffmpeg-full ];
+          text = ''
+            ${numbaCacheSetup}
+            exec ${audioEnv}/bin/python ${./nix/audio/voice_clean.py} "$@"
+          '';
+        };
+
+        voiceTidy = audioPkgs.writeShellApplication {
+          name = "voice-tidy";
+          runtimeInputs = [ audioPkgs.ffmpeg-full ];
+          text = ''
+            ${numbaCacheSetup}
+            exec ${audioEnv}/bin/python ${./nix/audio/voice_clean.py} --tidy-only "$@"
+          '';
+        };
+
+        voiceCut = audioPkgs.writeShellApplication {
+          name = "voice-cut";
+          runtimeInputs = [ audioPkgs.ffmpeg-full ];
+          text = ''
+            if [ "$#" -lt 3 ]; then
+              echo "usage: voice-cut <input> <start> <end> [output.mp3]" >&2
+              exit 1
+            fi
+            src="$1"
+            out="''${4:-''${src%.*}_cut.mp3}"
+            ffmpeg -hide_banner -loglevel error -y -i "$src" -ss "$2" -to "$3" -vn -c:a libmp3lame -q:a 2 "$out"
+            echo "wrote $out"
+          '';
+        };
       in
       {
         devShells.default =
@@ -485,6 +601,9 @@
 
         packages.sync-deps = syncDeps;
         packages.audit-deps = auditDeps;
+        packages.voice-clean = voiceClean;
+        packages.voice-tidy = voiceTidy;
+        packages.voice-cut = voiceCut;
       }
     );
 }

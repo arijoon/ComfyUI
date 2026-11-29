@@ -30,7 +30,7 @@ Paths (override base with `COMFY_BASE_DIR`):
 2. `01_voice` — voice/music separation, `model_bs_roformer_ep_317_sdr_12.9755.ckpt`. Skip with `--no-isolate` for plain speech with no music.
 3. `02_dereverb` — `dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt`. Skip with `--no-dereverb`.
 4. `03_denoise` — only with `--denoise`, `denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt`.
-5. ffmpeg tidy: downmix to mono, highpass 80 Hz, light `afftdn` (8 dB), trim leading/trailing silence, two-pass `loudnorm` to -16 LUFS, write 48 kHz 16-bit WAV as dual-mono stereo at -3 dB per channel so the file still measures -16 LUFS (H3's audio VAE is stereo). `--mono` writes 1 channel.
+5. ffmpeg tidy: downmix to mono, highpass 80 Hz, light `afftdn` (8 dB), trim leading/trailing silence, then plain gain toward -16 LUFS measured by `loudnorm`, capped so true peaks stay under `--peak-ceiling` (-1 dBTP). No limiter or compressor: `loudnorm`'s dynamic mode (which it falls back to when plain gain would clip) lifts quiet reverb tails and limits consonant peaks, the likely cause of extra reverb and a harsh K reported on lazel.mp3, so a quiet-but-peaky clip may end below -16 LUFS (a `note:` says so). Writes 48 kHz 16-bit WAV as dual-mono stereo at -3 dB per channel so it measures the same as mono (H3's audio VAE is stereo). `--mono` writes 1 channel.
 
 Each ML stage keeps the model's target stem automatically (vocals / noreverb / dry).
 Silence guard: if a stage's output is more than 30 dB quieter than its input, the stage is skipped
@@ -44,7 +44,7 @@ relax other audio-separator pins without re-testing a clip that has music under 
 
 Useful options: `-o out.wav`, `--keep-work` (compare stages), `--autocast` (fp16, faster on GPU),
 `--dereverb-model <file>` / `--isolate-model` / `--denoise-model`, `--highpass 0`, `--lowpass 8000`,
-`--no-fft-denoise`, `--fft-denoise-amount 12`, `--no-trim-silence`, `--loudness -18`.
+`--no-fft-denoise`, `--fft-denoise-amount 12`, `--no-trim-silence`, `--loudness -18`, `--peak-ceiling -1`.
 
 Alternative models (from audio-separator's list; only Roformer `.ckpt` (MDXC) and VR `.pth` models work —
 MDX `.onnx` and Demucs models need `onnx2torch` / `diffq`, which are intentionally not packaged):
@@ -63,10 +63,11 @@ MDX `.onnx` and Demucs models need `onnx2torch` / `diffq`, which are intentional
   Without it the tools fall back to CPU, which is fine for short clips (~5 s per model on a 4 s clip).
 - The wrappers set `NUMBA_CACHE_DIR` (librosa's numba JIT cannot cache into the read-only store); they
   fall back to `$TMPDIR` when `~/.cache` is not writable, as in the sandbox.
+- De-reverb models were checked against synthetic room reverb (tail -10 dB, 0.6 s decay): `anvuew` removed ~60% of it, `dereverb_big_mbr` and `UVR-DeEcho-DeReverb` less, `dereverb-echo_..._v2` made it worse. If a stage reports removing almost nothing, the clip is probably already dry to the model.
 - Start with the defaults. If speech sounds watery or chopped, re-run with `--no-isolate` or the less
   aggressive de-reverb model, with `--keep-work` to find which stage hurt it. Change one thing per run.
 - A good voice reference is 5–15 s of a single speaker, no music, no other voices. Warn if under 3 s.
-- Check each stage with `ffmpeg -i f.wav -af ebur128=framelog=quiet:peak=true -f null -` (final file ≈ -16 LUFS).
+- Check each stage with `ffmpeg -i f.wav -af ebur128=framelog=quiet:peak=true -f null -` (final file ≤ -16 LUFS).
 - New files under `nix/` must be `git add`ed or the flake will not see them.
 
 ## Bumping `nixpkgs-audio`

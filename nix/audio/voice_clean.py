@@ -117,12 +117,16 @@ def tidy(src, dst, args):
     dst.parent.mkdir(parents=True, exist_ok=True)
     filters = pre_filters(args)
     m = measure_loudness(src, filters, args.loudness)
-    filters.append(
-        f"loudnorm=I={args.loudness}:TP=-1.5:LRA=11"
-        f":measured_I={m['input_i']}:measured_TP={m['input_tp']}"
-        f":measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}"
-        f":offset={m['target_offset']}:linear=true"
-    )
+    wanted = args.loudness - float(m["input_i"])
+    allowed = args.peak_ceiling - float(m["input_tp"])
+    gain = min(wanted, allowed)
+    if allowed < wanted:
+        print(
+            f"note: plain gain {gain:+.1f} dB reaches {float(m['input_i']) + gain:.1f} LUFS, not {args.loudness}; "
+            f"more would push peaks over {args.peak_ceiling} dBTP, and nothing here limits or compresses",
+            file=sys.stderr,
+        )
+    filters.append(f"volume={gain:.2f}dB")
     if not args.mono:
         filters.append("pan=stereo|c0=0.7071*c0|c1=0.7071*c0")
     run([
@@ -158,7 +162,8 @@ def parse_args(argv):
     p.add_argument("--no-fft-denoise", dest="fft_denoise", action="store_false")
     p.add_argument("--fft-denoise-amount", type=int, default=8, help="afftdn reduction in dB")
     p.add_argument("--no-trim-silence", dest="trim_silence", action="store_false")
-    p.add_argument("--loudness", type=float, default=-16.0, help="integrated LUFS target")
+    p.add_argument("--loudness", type=float, default=-16.0, help="integrated LUFS target, reached with plain gain only")
+    p.add_argument("--peak-ceiling", type=float, default=-1.0, help="dBTP the gain may not push peaks above")
     p.add_argument("--mono", action="store_true", help="write a 1-channel file instead of dual-mono stereo")
     p.add_argument("--keep-work", action="store_true", help="keep intermediate stage files")
     return p.parse_args(argv)

@@ -1,7 +1,7 @@
 # Local setup
 
 ComfyUI runs via the `run` script in `flake.nix`:
-`python main.py --base-directory /storage/industry/comfyui-base --output-directory ~/mnt/comfy/`.
+`python main.py --base-directory /storage/industry/comfyui-base --output-directory ~/mnt/comfy/ --high-ram --enable-triton-backend --use-ck-attention --offline`.
 User data lives in `/storage/industry/comfyui-base`, not in this repo:
 
 - Models: `/storage/industry/comfyui-base/models/`

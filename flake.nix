@@ -442,7 +442,7 @@
         '';
 
         run = pkgs.writeScriptBin "run" ''
-          python main.py --base-directory /storage/industry/comfyui-base --output-directory ~/mnt/comfy/ "$@"
+          python main.py --base-directory /storage/industry/comfyui-base --output-directory ~/mnt/comfy/ --high-ram --enable-triton-backend --use-ck-attention --offline "$@"
         '';
 
         audioPkgs = import nixpkgs-audio {
